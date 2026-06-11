@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🏓 乒乓球大战</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #1a1a2e;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    font-family: 'Segoe UI', 'PingFang SC', sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  .game-wrapper {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 30px;
+    color: #fff;
+  }
+
+  .scoreboard {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    background: rgba(255,255,255,0.05);
+    padding: 12px 30px;
+    border-radius: 16px;
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.1);
+    min-width: 300px;
+    justify-content: center;
+  }
+
+  .player-side, .ai-side {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .player-label, .ai-label {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    opacity: 0.7;
+  }
+
+  .player-score, .ai-score {
+    font-size: 42px;
+    font-weight: 900;
+    line-height: 1;
+  }
+
+  .player-score { color: #00d2ff; }
+  .ai-score { color: #ff6b6b; }
+
+  .divider {
+    font-size: 28px;
+    opacity: 0.3;
+  }
+
+  canvas {
+    border-radius: 16px;
+    box-shadow:
+      0 0 60px rgba(0, 210, 255, 0.1),
+      0 20px 60px rgba(0,0,0,0.5);
+    cursor: none;
+    background: #0b6623;
+  }
+
+  .controls {
+    display: flex;
+    gap: 20px;
+    align-items: center;
+  }
+
+  .btn {
+    padding: 10px 28px;
+    border: none;
+    border-radius: 25px;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+
+  .btn-start {
+    background: linear-gradient(135deg, #00d2ff, #0095cc);
+    color: #fff;
+    box-shadow: 0 4px 15px rgba(0, 210, 255, 0.3);
+  }
+
+  .btn-start:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 25px rgba(0, 210, 255, 0.4);
+  }
+
+  .btn-reset {
+    background: rgba(255,255,255,0.08);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.2);
+  }
+
+  .btn-reset:hover {
+    background: rgba(255,255,255,0.15);
+  }
+
+  .tip {
+    color: rgba(255,255,255,0.4);
+    font-size: 13px;
+    letter-spacing: 1px;
+  }
+
+  .winner-overlay {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .winner-text {
+    font-size: 64px;
+    font-weight: 900;
+    color: #fff;
+    text-shadow: 0 0 40px rgba(255,255,255,0.5);
+    animation: popIn 0.4s ease-out;
+    pointer-events: none;
+  }
+
+  @keyframes popIn {
+    0% { transform: scale(0.3); opacity: 0; }
+    70% { transform: scale(1.1); }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  .confetti {
+    position: fixed;
+    pointer-events: none;
+    z-index: 9;
+  }
+</style>
+</head>
+<body>
+
+<div class="game-wrapper">
+  <div class="header">
+    <div class="scoreboard">
+      <div class="player-side">
+        <span class="player-label">👤 你</span>
+        <span class="player-score" id="playerScore">0</span>
+      </div>
+      <span class="divider">:</span>
+      <div class="ai-side">
+        <span class="ai-label">🤖 AI</span>
+        <span class="ai-score" id="aiScore">0</span>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="game" width="800" height="450"></canvas>
+
+  <div class="controls">
+    <button class="btn btn-start" id="btnStart" onclick="startGame()">▶ 开始</button>
+    <button class="btn btn-reset" onclick="resetGame()">↺ 重置</button>
+    <span class="tip">W / S 或 ↑ / ↓ 移动球拍 | 先得 7 分获胜</span>
+  </div>
+</div>
+
+<div class="winner-overlay" id="winnerOverlay" style="display:none;">
+  <div class="winner-text" id="winnerText"></div>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+const W = canvas.width, H = canvas.height;
+
+const PADDLE_W = 10, PADDLE_H = 90;
+const BALL_SIZE = 8;
+const WIN_SCORE = 7;
+
+// Table tennis table colors
+const TABLE_GREEN = '#0b6623';
+const TABLE_LINES = 'rgba(255,255,255,0.35)';
+
+let playerY = H / 2 - PADDLE_H / 2;
+let aiY = H / 2 - PADDLE_H / 2;
+let ballX = W / 2, ballY = H / 2;
+let ballDX = 0, ballDY = 0;
+let playerScore = 0, aiScore = 0;
+let gameRunning = false;
+let gameOver = false;
+
+const PADDLE_SPEED = 6;
+const BASE_BALL_SPEED = 5;
+let ballSpeed = BASE_BALL_SPEED;
+
+const keys = {};
+
+// Key listeners
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  e.preventDefault();
+});
+document.addEventListener('keyup', e => {
+  keys[e.key] = false;
+  e.preventDefault();
+});
+
+function resetBall(direction) {
+  ballX = W / 2;
+  ballY = H / 2;
+  const angle = (Math.random() * 0.8 - 0.4); // -0.4 to 0.4 radians
+  ballDX = ballSpeed * Math.cos(angle) * direction;
+  ballDY = ballSpeed * Math.sin(angle);
+}
+
+function startGame() {
+  if (gameOver) resetGame();
+  if (!gameRunning) {
+    gameRunning = true;
+    resetBall(1);
+    document.getElementById('btnStart').textContent = '⏸ 暂停';
+  } else {
+    gameRunning = false;
+    document.getElementById('btnStart').textContent = '▶ 继续';
+  }
+}
+
+function resetGame() {
+  playerScore = 0;
+  aiScore = 0;
+  ballSpeed = BASE_BALL_SPEED;
+  playerY = H / 2 - PADDLE_H / 2;
+  aiY = H / 2 - PADDLE_H / 2;
+  ballX = W / 2;
+  ballY = H / 2;
+  ballDX = 0;
+  ballDY = 0;
+  gameRunning = false;
+  gameOver = false;
+  document.getElementById('btnStart').textContent = '▶ 开始';
+  document.getElementById('playerScore').textContent = '0';
+  document.getElementById('aiScore').textContent = '0';
+  document.getElementById('winnerOverlay').style.display = 'none';
+  updateUI();
+}
+
+function updateUI() {
+  document.getElementById('playerScore').textContent = playerScore;
+  document.getElementById('aiScore').textContent = aiScore;
+}
+
+function spawnConfetti() {
+  const colors = ['#ff6b6b','#ffd93d','#6bcb77','#4d96ff','#ff922b','#cc5de8','#00d2ff'];
+  for (let i = 0; i < 80; i++) {
+    const el = document.createElement('div');
+    el.className = 'confetti';
+    el.style.cssText = `
+      position:fixed; pointer-events:none; z-index:9;
+      width:${Math.random()*10+6}px; height:${Math.random()*10+6}px;
+      background:${colors[Math.floor(Math.random()*colors.length)]};
+      left:${Math.random()*100}%; top:-5%;
+      border-radius:${Math.random()>0.5?'50%':'2px'};
+      animation: fall ${Math.random()*2+2}s linear forwards;
+      animation-delay: ${Math.random()*0.5}s;
+      transform: rotate(${Math.random()*360}deg);
+    `;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+  }
+
+  const style = document.createElement('style');
+  style.textContent = `
+    @keyframes fall {
+      0% { top:-5%; opacity:1; transform:rotate(0deg) translateX(0); }
+      100% { top:105%; opacity:0; transform:rotate(720deg) translateX(${Math.random()*200-100}px); }
+    }
+  `;
+  document.head.appendChild(style);
+  setTimeout(() => style.remove(), 3500);
+}
+
+function scorePoint(scorer) {
+  if (gameOver) return;
+  if (scorer === 'player') {
+    playerScore++;
+    ballSpeed = Math.min(ballSpeed + 0.3, 10);
+  } else {
+    aiScore++;
+    ballSpeed = Math.min(ballSpeed + 0.3, 10);
+  }
+  updateUI();
+
+  if (playerScore >= WIN_SCORE) {
+    gameOver = true;
+    gameRunning = false;
+    document.getElementById('winnerText').textContent = '🎉 你赢了！';
+    document.getElementById('winnerOverlay').style.display = 'flex';
+    document.getElementById('btnStart').textContent = '🔄 再来一局';
+    spawnConfetti();
+  } else if (aiScore >= WIN_SCORE) {
+    gameOver = true;
+    gameRunning = false;
+    document.getElementById('winnerText').textContent = '😅 AI 赢了';
+    document.getElementById('winnerOverlay').style.display = 'flex';
+    document.getElementById('btnStart').textContent = '🔄 再来一局';
+  } else {
+    resetBall(scorer === 'player' ? -1 : 1);
+  }
+}
+
+function drawTable() {
+  // Table surface
+  ctx.fillStyle = TABLE_GREEN;
+  ctx.fillRect(0, 0, W, H);
+
+  // Table edge highlight
+  ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(2, 2, W-4, H-4);
+
+  // Center line (net)
+  ctx.setLineDash([8, 8]);
+  ctx.strokeStyle = TABLE_LINES;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W/2, 0);
+  ctx.lineTo(W/2, H);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Net shadow / visual
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(W/2 - 2, 0, 4, H);
+
+  // Center circle
+  ctx.beginPath();
+  ctx.arc(W/2, H/2, 50, 0, Math.PI*2);
+  ctx.strokeStyle = TABLE_LINES;
+  ctx.stroke();
+
+  // End lines
+  ctx.fillStyle = 'rgba(255,255,255,0.1)';
+  ctx.fillRect(0, 0, 15, H);
+  ctx.fillRect(W-15, 0, 15, H);
+
+  // Service lines
+  ctx.strokeStyle = TABLE_LINES;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, H/4);
+  ctx.lineTo(W, H/4);
+  ctx.moveTo(0, 3*H/4);
+  ctx.lineTo(W, 3*H/4);
+  ctx.stroke();
+}
+
+function drawPaddle(x, y, color, isAI) {
+  // Paddle shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fillRect(x + 2, y + 2, PADDLE_W, PADDLE_H);
+
+  // Paddle body
+  const grad = ctx.createLinearGradient(x, y, x + PADDLE_W, y);
+  grad.addColorStop(0, color);
+  grad.addColorStop(1, isAI ? '#cc0000' : '#006699');
+  ctx.fillStyle = grad;
+  ctx.fillRect(x, y, PADDLE_W, PADDLE_H);
+
+  // Edge highlight
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.fillRect(x, y, PADDLE_W, 3);
+  ctx.fillRect(x, y, 2, PADDLE_H);
+
+  // Grip lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx.lineWidth = 1;
+  for (let i = y + 15; i < y + PADDLE_H - 10; i += 12) {
+    ctx.beginPath();
+    ctx.moveTo(x + 1, i);
+    ctx.lineTo(x + PADDLE_W - 1, i + 2);
+    ctx.stroke();
+  }
+}
+
+function drawBall() {
+  // Ball glow
+  const glow = ctx.createRadialGradient(ballX, ballY, 0, ballX, ballY, 14);
+  glow.addColorStop(0, 'rgba(255,255,255,0.6)');
+  glow.addColorStop(0.5, 'rgba(255,255,255,0.2)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(ballX, ballY, 14, 0, Math.PI*2);
+  ctx.fill();
+
+  // Ball
+  const ballGrad = ctx.createRadialGradient(ballX-2, ballY-2, 1, ballX, ballY, BALL_SIZE);
+  ballGrad.addColorStop(0, '#ffffff');
+  ballGrad.addColorStop(1, '#dddddd');
+  ctx.fillStyle = ballGrad;
+  ctx.beginPath();
+  ctx.arc(ballX, ballY, BALL_SIZE, 0, Math.PI*2);
+  ctx.fill();
+
+  // Ball shine
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  ctx.beginPath();
+  ctx.arc(ballX-2, ballY-2, 2.5, 0, Math.PI*2);
+  ctx.fill();
+}
+
+function draw() {
+  drawTable();
+
+  // Draw paddles
+  drawPaddle(30, playerY, '#00d2ff', false);
+  drawPaddle(W - 30 - PADDLE_W, aiY, '#ff4444', true);
+
+  // Draw ball
+  if (gameRunning && !gameOver) {
+    drawBall();
+  } else if (!gameRunning && playerScore === 0 && aiScore === 0) {
+    // Show ball at center before start
+    ballX = W/2; ballY = H/2;
+    drawBall();
+  } else if (!gameOver) {
+    drawBall();
+  } else {
+    drawBall();
+    // Dim overlay
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function movePlayer() {
+  if (!gameRunning) return;
+  if (keys['w'] || keys['W'] || keys['ArrowUp']) {
+    playerY = Math.max(0, playerY - PADDLE_SPEED);
+  }
+  if (keys['s'] || keys['S'] || keys['ArrowDown']) {
+    playerY = Math.min(H - PADDLE_H, playerY + PADDLE_SPEED);
+  }
+}
+
+function moveAI() {
+  if (!gameRunning && !gameOver) return;
+  if (gameOver) return;
+
+  // AI follows ball with some delay and randomness
+  const aiCenter = aiY + PADDLE_H / 2;
+  const targetY = ballY;
+
+  // Only track when ball is moving toward AI
+  if (ballDX > 0 && ballX > W * 0.4) {
+    // Add a reaction delay - AI predicts where ball will be
+    const predictionError = (Math.random() - 0.5) * 30;
+    const difficultyFactor = 0.065; // lower = harder. AI catches up over distance
+    const diff = (targetY + predictionError) - aiCenter;
+    aiY += diff * difficultyFactor;
+  } else if (ballDX < 0 && ballX < W * 0.6) {
+    // Return toward center when ball is away
+    const diff = H/2 - aiCenter;
+    aiY += diff * 0.03;
+  }
+
+  // Clamp AI paddle
+  aiY = Math.max(0, Math.min(H - PADDLE_H, aiY));
+}
+
+function update() {
+  if (!gameRunning || gameOver) return;
+
+  movePlayer();
+  moveAI();
+
+  // Move ball
+  ballX += ballDX;
+  ballY += ballDY;
+
+  // Top / bottom wall bounce
+  if (ballY - BALL_SIZE <= 0) {
+    ballY = BALL_SIZE;
+    ballDY = -ballDY;
+  }
+  if (ballY + BALL_SIZE >= H) {
+    ballY = H - BALL_SIZE;
+    ballDY = -ballDY;
+  }
+
+  // Player paddle collision
+  if (ballX - BALL_SIZE <= 30 + PADDLE_W &&
+      ballX - BALL_SIZE >= 30 &&
+      ballY >= playerY &&
+      ballY <= playerY + PADDLE_H) {
+    ballX = 30 + PADDLE_W + BALL_SIZE;
+
+    // Angle depends on where ball hits paddle
+    const hitPos = (ballY - playerY) / PADDLE_H; // 0 to 1
+    const angle = (hitPos - 0.5) * Math.PI / 3; // -60° to 60°
+    ballDX = ballSpeed * Math.cos(angle);
+    ballDY = ballSpeed * Math.sin(angle);
+  }
+
+  // AI paddle collision
+  if (ballX + BALL_SIZE >= W - 30 - PADDLE_W &&
+      ballX + BALL_SIZE <= W - 30 &&
+      ballY >= aiY &&
+      ballY <= aiY + PADDLE_H) {
+    ballX = W - 30 - PADDLE_W - BALL_SIZE;
+
+    const hitPos = (ballY - aiY) / PADDLE_H;
+    const angle = (hitPos - 0.5) * Math.PI / 3;
+    ballDX = -ballSpeed * Math.cos(angle);
+    ballDY = ballSpeed * Math.sin(angle);
+  }
+
+  // Scoring
+  if (ballX - BALL_SIZE <= 0) {
+    scorePoint('ai');
+  }
+  if (ballX + BALL_SIZE >= W) {
+    scorePoint('player');
+  }
+}
+
+function gameLoop() {
+  update();
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+// Mobile touch controls
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const touchY = e.touches[0].clientY - rect.top;
+  const scaledY = (touchY / rect.height) * H;
+  playerY = Math.max(0, Math.min(H - PADDLE_H, scaledY - PADDLE_H / 2));
+});
+
+canvas.addEventListener('touchstart', e => {
+  if (!gameRunning && !gameOver) startGame();
+  if (gameOver) { resetGame(); startGame(); }
+});
+
+// Mouse control (optional, for desktop)
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mouseY = e.clientY - rect.top;
+  const scaledY = (mouseY / rect.height) * H;
+  playerY = Math.max(0, Math.min(H - PADDLE_H, scaledY - PADDLE_H / 2));
+});
+
+gameLoop();
+</script>
+
+</body>
+</html>
